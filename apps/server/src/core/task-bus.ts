@@ -229,7 +229,8 @@ export class TaskBus {
     const base = {
       id: def.id, name: m?.name ?? def.id, role: m?.role ?? '', article: m?.article ?? 'o', models: m ? [m.model].flat() : [],
       effort: m?.effort ?? 'medium', settings: this.#settings?.get(def.id) ?? { model: null, effort: null },
-      chat: m?.chat ?? false, runner: m ? runnerOf(m) : 'none' as const, manifestError: def.error, appearance: m?.appearance ?? {},
+      chat: m?.chat ?? false, runner: m ? runnerOf(m) : 'none' as const, workspace: m?.workspace ?? 'none',
+      manifestError: def.error, appearance: m?.appearance ?? {},
     };
     const kind = (t: Task) => (t.reviewOf ? 'review' as const : 'task' as const);
     if (!m) return { ...base, status: 'disabled', activity: def.error, currentTaskId: null, currentTaskKind: null };

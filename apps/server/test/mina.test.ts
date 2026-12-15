@@ -211,6 +211,26 @@ test('runner de texto: mudança no relatório vira suspeita, e item pendente nun
   assert.match(seen.prompt, /feita pelo etnaD/);
 });
 
+test('limite do plano: o aviso chega como "success" com is_error e vira falha, não entrega', async (t) => {
+  const s = setup(); t.after(s.cleanup);
+  // Como o Claude Code respondeu em 2026-12-10, quando a sessão de 5 horas acabou no meio da cadeia.
+  const query = ((args: { prompt: AsyncIterable<unknown> }) => {
+    const gen = (async function* () {
+      for await (const _ of args.prompt) break;
+      yield { type: 'system', subtype: 'init', session_id: 'sessao-limite' };
+      yield { type: 'result', subtype: 'success', is_error: true, result: "You've hit your session limit · resets 6:30pm", modelUsage: {} };
+    })();
+    return Object.assign(gen, {
+      accountInfo: async () => ({ subscriptionType: 'pro', tokenSource: 'claude.ai' }),
+      supportedModels: async () => [{ value: 'sonnet', displayName: 'Sonnet', description: '' }],
+      setModel: async () => {},
+      close: () => {},
+    });
+  }) as unknown as TextRunnerOptions['query'];
+  const task = { ...seedDone(s, { assignee: 'mina', title: 'Prompt', prompt: 'Escreva um prompt.', workspaceId: null, result: { summary: '', changes: [], howToTest: '' } }), status: 'running' as const };
+  await assert.rejects(textRunner(s, query).run(task, s.shack.registry.get('mina')!, io()), /A Mina parou por um erro do Claude Code: You've hit your session limit/);
+});
+
 test('conferência: a Mina lê uma cópia do commit entregue, que some no fim, mesmo com falha', { skip: !hasGit && 'git não está no PATH' }, async (t) => {
   const s = setup(); t.after(s.cleanup);
   const dir = s.ws.path;

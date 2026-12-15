@@ -4,13 +4,11 @@ import { AgentModel } from './AgentModel.tsx';
 import { api } from './live.ts';
 import { ApprovalCard } from './pages/Chat.tsx';
 import { Portrait } from './Portrait.tsx';
-import { TaskReport } from './TaskReport.tsx';
+import { TaskItem } from './TaskItem.tsx';
+import { latestReviews } from './workshop.ts';
 
 export const STATUS_TEXT: Record<AgentInfo['status'], string> = {
   idle: 'Ocioso', working: 'Trabalhando', waiting_input: 'Precisa de você', error: 'Com erro', disabled: 'Desativado',
-};
-const TASK_STATUS: Record<Task['status'], string> = {
-  queued: 'Na fila', running: 'Em andamento', waiting_input: 'Esperando você', done: 'Concluída', failed: 'Falhou', cancelled: 'Cancelada',
 };
 
 /** O que mostrar em "Agora": o andar pela casa enquanto ele chega, senão a atividade real que o servidor informa. */
@@ -20,15 +18,7 @@ export function nowText(a: AgentInfo, scene: string | null | undefined): string 
   return scene ?? a.activity ?? STATUS_TEXT[a.status];
 }
 
-const VERIFY_TEXT = { ok: 'conferida', suspect: 'suspeita', unverified: 'não conferida' } as const;
-
 const clock = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const tokens = (t: Task) => {
-  if (!t.usage) return null;
-  const n = t.usage.inputTokens + t.usage.outputTokens;
-  return n < 1000 ? `${n} tokens` : `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens`;
-};
 
 type Props = {
   agent: AgentInfo;
@@ -40,11 +30,13 @@ type Props = {
   version: number;
   onRespond(id: string, decision: 'approve' | 'deny', answer?: string): void;
   onAsk(text: string): void;
+  /** Abre a Oficina com o pedido de tarefa nova para este agente. */
+  onNewTask(agentId: string): void;
   onClose(): void;
 };
 
 /** Painel do agente: o que está fazendo, o que espera na fila e o que fez há pouco. */
-export function AgentPanel({ agent: a, agents, sceneActivity, approvals, account, version, onRespond, onAsk, onClose }: Props) {
+export function AgentPanel({ agent: a, agents, sceneActivity, approvals, account, version, onRespond, onAsk, onNewTask, onClose }: Props) {
   const [current, setCurrent] = useState<TaskDetail | null>(null);
   const [steps, setSteps] = useState<string[]>([]);
   const [queue, setQueue] = useState<Task[]>([]);
@@ -74,7 +66,7 @@ export function AgentPanel({ agent: a, agents, sceneActivity, approvals, account
         setRecent(r.items.filter((t) => t.status === 'done' || t.status === 'failed' || t.status === 'cancelled').slice(0, 5));
         setCurrent(cur);
         // a mais nova de cada entrega fica por cima: a lista vem das mais novas para as mais antigas
-        setReviews(Object.fromEntries(rv.items.filter((x) => x.reviewOf).reverse().map((x) => [x.reviewOf!, x])));
+        setReviews(latestReviews(rv.items));
         setSteps(ev.filter((e) => e.type === 'task.progress').map((e) => String((e.data as { message?: unknown }).message ?? '')).filter(Boolean).slice(-5));
       } catch { /* o painel mostra o que já tinha */ }
     }, version === 0 ? 0 : 500);
@@ -155,11 +147,20 @@ export function AgentPanel({ agent: a, agents, sceneActivity, approvals, account
   } else if (a.status === 'working') {
     main = <div className="box"><h4>Fazendo agora</h4><p>{a.activity ?? 'Respondendo você'}.</p></div>;
   } else {
-    main = (
+    main = a.chat ? (
       <div className="box">
         <h4>Sem tarefa agora</h4>
-        <p>{a.chat ? `${who('o', true)} está à disposição. Fale com ${pronoun(a.article)} no chat.` : `Para dar trabalho ${who('ao')}, peça ao Renfield no chat.`}</p>
-        <div className="row"><button className="btn" type="button" onClick={() => onAsk(a.chat ? '' : `Peça ${who('ao')} para `)}>{a.chat ? 'Ir para o chat' : 'Pedir algo'}</button></div>
+        <p>{who('o', true)} está à disposição. Fale com {pronoun(a.article)} no chat.</p>
+        <div className="row"><button className="btn" type="button" onClick={() => onAsk('')}>Ir para o chat</button></div>
+      </div>
+    ) : (
+      <div className="box">
+        <h4>Sem tarefa agora</h4>
+        <p>Para dar trabalho {who('ao')}, mande uma tarefa pela Oficina ou peça ao Renfield no chat.</p>
+        <div className="row wrap">
+          <button className="btn primary" type="button" onClick={() => onNewTask(a.id)}>Nova tarefa</button>
+          <button className="btn" type="button" onClick={() => onAsk(`Peça ${who('ao')} para `)}>Pedir ao Renfield</button>
+        </div>
       </div>
     );
   }
@@ -181,26 +182,7 @@ export function AgentPanel({ agent: a, agents, sceneActivity, approvals, account
         {recent === null && <p className="meta">Carregando…</p>}
         {recent?.length === 0 && <p className="meta">Nada ainda.</p>}
         <ul className="history">
-          {recent?.map((t) => (
-            <li key={t.id}>
-              <div className="row between">
-                <span className="strong ellipsis">{t.title}</span>
-                <span className="tags">
-                  {t.result?.verification && t.result.verification.status !== 'ok' && <span className={`tag ${t.result.verification.status}`}>{VERIFY_TEXT[t.result.verification.status]}</span>}
-                  <span className={`tag ${t.status}`}>{TASK_STATUS[t.status]}</span>
-                </span>
-              </div>
-              <span className="meta">{when(t.finishedAt ?? t.createdAt)}{tokens(t) ? ` · ${tokens(t)}` : ''}</span>
-              {t.result && <TaskReport task={t} agents={agents} review={reviews[t.id] ?? null} />}
-              {t.handoff && (
-                <details>
-                  <summary>Nota de passagem</summary>
-                  <p className="pre">{t.handoff}</p>
-                </details>
-              )}
-              {t.status === 'failed' && t.error && <p className="meta">{t.error}</p>}
-            </li>
-          ))}
+          {recent?.map((t) => <TaskItem key={t.id} task={t} agents={agents} review={reviews[t.id] ?? null} />)}
         </ul>
       </div>
       {a.status !== 'disabled' && <AgentModel agent={a} account={account} />}

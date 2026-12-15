@@ -5,6 +5,7 @@ import type { Connection } from './live.ts';
 import { Portrait } from './Portrait.tsx';
 import { UsageMini, UsagePanel } from './UsagePanel.tsx';
 import type { MapName, Weather } from './scene/engine.ts';
+import { type Area, AREAS } from './workshop.ts';
 
 export type Section = 'quadro' | 'agenda' | 'lembretes' | 'listas' | 'notas';
 export const SECTIONS: Array<[Section, string]> = [['quadro', 'Quadro'], ['agenda', 'Agenda'], ['lembretes', 'Lembretes e timers'], ['listas', 'Listas'], ['notas', 'Notas']];
@@ -170,6 +171,20 @@ export function Dock({ agents, activity, focusId, onSelect }: {
   );
 }
 
+/** As abas do painel ao lado da casa. O número, na aba de trás, conta os pedidos que esperam você lá. */
+export function AreaTabs({ area, badges, onChange }: { area: Area; badges: Record<Area, number>; onChange(a: Area): void }) {
+  return (
+    <div className="area-tabs" role="tablist" aria-label="Áreas da Shack">
+      {AREAS.map(([id, label]) => (
+        <button key={id} type="button" role="tab" aria-selected={area === id} aria-controls={`area-${id}`} onClick={() => onChange(id)}>
+          {label}
+          {area !== id && badges[id] > 0 && <span className="badge" aria-label={`${badges[id]} esperando você`}>{badges[id]}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Zoom({ onZoom }: { onZoom(step: number): void }) {
   return (
     <div className="zoom">
@@ -187,10 +202,11 @@ export function Welcome({ onClose }: { onClose(): void }) {
       <div className="wcard glass" role="dialog" aria-modal="true" aria-labelledby="wTitle" onClick={(e) => e.stopPropagation()}>
         <h2 id="wTitle">Bem-vindo à Shack</h2>
         <ul>
-          <li><b>1</b><span><strong>Fale com o Renfield</strong> no chat ao lado (no celular, embaixo). Ele cuida da agenda, dos lembretes e das listas, e passa trabalho para os outros agentes.</span></li>
-          <li><b>2</b><span><strong>Veja a casa trabalhar.</strong> Cada agente tem a sua mesa e vai até ela quando recebe uma tarefa. Toque num cartão ou num personagem para ver a tarefa, a fila e o histórico.</span></li>
-          <li><b>3</b><span><strong>Quando alguém precisar de você</strong>, aparece um aviso e um balão "?". Você aprova ou nega com um toque.</span></li>
-          <li><b>4</b><span>No <strong>Quadro</strong> (no Menu e no topo do chat) ficam o calendário, a lista de compras e os afazeres que o Renfield mantém. No <strong>Menu</strong> ficam também os lembretes, as notas e as configurações. Arraste para andar pela casa e use a roda do mouse ou a pinça para dar zoom.</span></li>
+          <li><b>1</b><span><strong>Na aba Casa, fale com o Renfield</strong> no chat ao lado (no celular, embaixo). Ele cuida da agenda, dos lembretes e das listas, e também passa trabalho para os outros agentes.</span></li>
+          <li><b>2</b><span><strong>Na aba Oficina ficam os projetos.</strong> Mande uma tarefa direto para quem programa, escreve prompts ou faz imagens, sem passar pelo chat, e acompanhe as entregas de cada projeto.</span></li>
+          <li><b>3</b><span><strong>Veja a casa trabalhar.</strong> Cada agente tem a sua mesa e vai até ela quando recebe uma tarefa. Toque num cartão ou num personagem para ver a tarefa, a fila e o histórico.</span></li>
+          <li><b>4</b><span><strong>Quando alguém precisar de você</strong>, aparece um aviso e um balão "?". Você aprova ou nega com um toque.</span></li>
+          <li><b>5</b><span>No <strong>Quadro</strong> (no Menu e no topo do chat) ficam o calendário, a lista de compras e os afazeres que o Renfield mantém. No <strong>Menu</strong> ficam também os lembretes, as notas e as configurações. Arraste para andar pela casa e use a roda do mouse ou a pinça para dar zoom.</span></li>
         </ul>
         <div className="row"><button ref={go} className="btn primary" type="button" onClick={onClose}>Começar</button></div>
       </div>

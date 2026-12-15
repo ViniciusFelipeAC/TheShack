@@ -1,0 +1,58 @@
+/* ---------- a Oficina: projetos e pedido direto (Workshop.tsx) ---------- */
+.shop { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.shop-body { flex: 1; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+.shop h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); font-weight: 700; }
+.shop section { display: flex; flex-direction: column; }
+.shop .box.warn { margin: 0; }
+/* O estado ao lado do título não quebra em duas linhas: quem encolhe é o título. */
+.shop .history .pill { white-space: nowrap; flex: none; }
+.path { overflow-wrap: anywhere; }
+
+.projects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.project-btn { width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); cursor: pointer; min-width: 0; }
+.project-btn:hover { border-color: rgba(240, 176, 94, 0.45); }
+.project-btn[data-state="waiting_input"] { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+.project-btn b { font-size: 15px; }
+.project-btn .pill { max-width: 100%; min-width: 0; }
+.add-project { align-self: flex-start; }
+.project-form { padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.project-form p, .project-form h4 { margin: 0; }
+
+/* O pedido direto: para quem, o texto e o botão. */
+.task-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.task-form textarea { font-family: var(--font-ui); font-size: 15px; min-height: 84px; }
+.who-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+.who-pick button { display: inline-flex; align-items: center; gap: 7px; padding: 3px 12px 3px 3px; border-radius: 99px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); cursor: pointer; font-weight: 600; font-size: 14px; }
+.who-pick button:hover { border-color: rgba(240, 176, 94, 0.45); }
+.who-pick button[aria-checked="true"] { border-color: var(--amber); background: var(--amber-soft); color: var(--amber); }
+.who-pick .portrait { width: 28px; height: 28px; border-radius: 99px; }
+
+/* A prévia do projeto no navegador do PC (WorkshopPreview.tsx). */
+.preview-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.preview-card p { margin: 0; }
+.preview-card h4 { margin: 0; }
+.preview-card .box { background: var(--amber-soft); border-color: rgba(240, 176, 94, 0.35); }
+.preview-card a.btn { text-decoration: none; }
+.preview-card .pill[data-state="running"] { color: var(--moss); }
+.preview-card .pill[data-state="running"]::before { background: var(--moss); }
+.preview-card .pill[data-state="starting"] { color: var(--amber); }
+.preview-card .pill[data-state="starting"]::before { background: var(--amber); }
+.preview-card .pill[data-state="failed"] { color: var(--danger); }
+.preview-card .pill[data-state="failed"]::before { background: var(--danger); }
+.preview-form label { color: var(--muted); }
+.preview-log summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.preview-log pre { margin: 6px 0 0; max-height: 220px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
+.tag.live { border-color: rgba(140, 194, 155, 0.5); color: var(--moss); }
+
+.project-settings summary { cursor: pointer; color: var(--muted); font-weight: 600; font-size: 13px; }
+.project-settings[open] summary { margin-bottom: 8px; }
+.project-settings label { color: var(--muted); }
+
+/* No iPhone, campo com letra menor que 16px dá zoom ao tocar; e o atalho de teclado não existe. */
+@media (pointer: coarse) {
+  .task-form textarea, .preview-form input { font-size: 16px; }
+  .hide-touch { visibility: hidden; }
+}
+@media (max-width: 899px) {
+  .shop:not(.open) .shop-body { display: none; }
+}

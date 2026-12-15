@@ -49,18 +49,22 @@ failed        -> queued      (retry)
 cancelled     -> queued      (retry)
 ```
 
+- `GET /tasks` lista das mais novas para as mais antigas e filtra por `status`, `assignee` e `workspaceId`.
+  - `workspaceId=none` traz só as tarefas sem workspace, a parte "Sem projeto" da Oficina.
+  - A conferência da Mina não leva workspace. Para mostrar as conferências de um projeto, o app busca as tarefas dela e liga cada uma à entrega pelo `reviewOf`.
 - `GET /tasks/{id}` traz a tarefa com o histórico de estados.
 - `POST /tasks/{id}/input` responde à pergunta pendente de uma tarefa em `waiting_input`.
 - Quando o servidor reinicia, o que estava em `running` ou `waiting_input` vira `failed`, e as aprovações pendentes expiram.
 
 ## Workspaces e o etnaD
 
-O etnaD só trabalha dentro de pastas cadastradas como workspace.
+O etnaD só trabalha dentro de pastas cadastradas como workspace. No app, os workspaces são os projetos da aba Oficina.
 
+- **Quem usa workspace:** `GET /agents` traz o campo `workspace` de cada agente, vindo do manifesto: `required` (o etnaD), `optional` (a Mina e o Harker) ou `none` (o Renfield).
 - **Cadastro:** `POST /workspaces` com `{ "name", "path", "autoApprove"?, "gitBranching"? }`.
   - O caminho tem que ser absoluto e existir.
   - A raiz do disco e a pasta da própria Shack são recusadas.
-- **Gestão:** `GET /workspaces` lista os cadastros. `PATCH /workspaces/{id}` muda o nome, os comandos liberados e o uso de branch. `DELETE /workspaces/{id}` remove o cadastro, mas não apaga a pasta.
+- **Gestão:** `GET /workspaces` lista os cadastros. `PATCH /workspaces/{id}` muda o nome, os comandos liberados, o uso de branch e a receita da prévia (`preview`, seção abaixo). `DELETE /workspaces/{id}` remove o cadastro, mas não apaga a pasta.
 - **Tarefa:** `POST /tasks` para o `etnad` exige `workspaceId`. Sem ele, a resposta é `workspace_required`; com um id que não existe, `unknown_workspace`.
 - **O que fica livre e o que pede aprovação:** depende de `permissions.shell` no manifesto.
   - Edições dentro do workspace passam sozinhas.
@@ -73,14 +77,33 @@ O etnaD só trabalha dentro de pastas cadastradas como workspace.
   - No fim, as mudanças viram um commit nesse branch, e o seu branch volta como estava.
   - Nada é enviado com push.
   - Se a pasta tiver mudanças não salvas, o etnaD trabalha direto no branch atual, sem branch nem commit, e avisa no relatório.
-- **Relatório:** `result` traz `summary`, `changes` (arquivo e o que mudou), `howToTest` e `notes`. A tarefa também guarda `model`, `usage` (tokens) e `sessionId`. `POST /tasks/{id}/retry` retoma a mesma sessão.
-- **Conferência:** `result.verification` é escrito só pelo servidor, comparando o relatório com o git: `{ status, reason, diffstat, files, branch, commit }`. `branch` e `commit` apontam para a entrega, para a Mina ler e a correção partir dali; ficam nulos quando nenhum arquivo mudou.
+- **Relatório:** `result` traz `summary`, `changes` (arquivo e o que mudou), `howToTest` e `notes`. Quando o projeto tem página para abrir no navegador, traz também `preview`, a receita que o etnaD propõe (seção "Prévia no PC"). A tarefa também guarda `model`, `usage` (tokens) e `sessionId`. `POST /tasks/{id}/retry` retoma a mesma sessão.
+- **Conferência:** `result.verification` é escrito só pelo servidor, comparando o relatório com o git: `{ status, reason, diffstat, files, branch, commit, stoppedServers? }`. `branch` e `commit` apontam para a entrega, para a Mina ler e a correção partir dali; ficam nulos quando nenhum arquivo mudou. `stoppedServers` lista os servidores que a tarefa deixou rodando e o servidor encerrou (seção "Prévia no PC").
   - `ok`: bate com o diff.
   - `suspect`: o relatório lista mudanças e o diff está vazio, ou cita arquivos que não mudaram. A tarefa continua `done`, mas o agente aparece com erro ("Resultado suspeito: …") até você abrir o painel, e a notificação sai com prioridade alta.
   - `unverified`: não havia como conferir (workspace sem git, sem branch por tarefa ou com mudanças não salvas antes).
 - **Nota de passagem:** quando uma tarefa falha ou é cancelada, `handoff` guarda o que foi feito, o que falhou e o que falta. O etnaD escreve a nota num turno curto e sem ferramentas; sem sessão, sem cota ou se o turno falhar, o servidor monta uma nota com os últimos passos e o diffstat. A nota entra no prompt da tentativa seguinte, ou da próxima tarefa no mesmo workspace, até alguma tarefa ali ser concluída. Enquanto a nota é escrita, a tarefa cancelada continua ocupando a vaga do agente.
 - **Perguntas:** quando o etnaD pergunta algo, a aprovação tem `kind: "question"` e `options`. Responda com `POST /approvals/{id}` e `{ "decision": "approve", "answer": "<opção ou texto livre>" }`. No chat, "sim" e "não" não respondem perguntas, só aprovações.
 - **Quem executa tarefas:** o campo `runner` do manifesto. `code` é o Claude Code com git (o etnaD), `text` só lê e escreve texto (a Mina), `design` desenha imagens (o Harker, seção abaixo) e `none` só conversa. Sem o campo, vale `code` para agentes com ferramentas de arquivo e `none` para os outros. Pedir uma tarefa ao Renfield devolve `agent_cannot_run`, porque ele conversa pelo chat. `GET /agents` traz o `runner` de cada um, e também o `article` ("o" ou "a") que os textos usam antes do nome.
+
+### Prévia no PC
+
+A Shack sobe o site de um projeto e o abre no navegador do PC, em `http://localhost:<porta>/`. Só funciona no PC: o celular ainda não chega nessa porta.
+
+- **Receita:** `PATCH /workspaces/{id}` com `{ "preview": { "dir", "command", "port" } }`, ou `{ "preview": null }` para tirar.
+  - `dir` é a pasta do site, relativa ao projeto; vazia é a raiz. Fora do projeto ou inexistente, a resposta é 400.
+  - `command` sobe o servidor e roda nessa pasta, com a porta na variável `PORT` e o ambiente sem as variáveis de cobrança. Vazio: a Shack serve a pasta como site estático, sem cache e sem sair dela.
+  - `port` vai de 1024 a 65535.
+  - Mudar a receita ou remover o projeto para a prévia dele.
+- **Proposta do etnaD:** `result.preview` de uma tarefa. É lida com tolerância (a porta `"3000"` vira 3000) e some se não tiver conserto, sem derrubar o relatório. Nada roda sem você usar a receita.
+- **Subir:** `POST /workspaces/{id}/preview` devolve o `PreviewStatus` com `state: "starting"`; o resto chega pelo evento `preview.changed`. Com a prévia já no ar, só renova o prazo. Sem receita, 400.
+  - Uma prévia por vez: subir a de outro projeto fecha a anterior.
+  - Porta já ocupada por outro programa: `failed`, com o motivo, em vez de subir outra cópia.
+  - O comando tem 90 s para abrir a porta (IPv4 ou IPv6). Se terminar antes, é `failed`, com o código de saída e o fim do log.
+  - Sem ninguém abrir, ela para sozinha em 1 hora. Cada subida com a prévia no ar renova o prazo; o app faz isso a cada **Abrir**.
+- **Ver e parar:** `GET /preview` traz `{ workspaceId, state, url, recipe, startedAt, stopsAt, message, log }`, com as últimas 60 linhas do log. `state` é `stopped`, `starting`, `running` ou `failed`. `DELETE /preview` para e encerra o processo e os filhos dele.
+- **Queda:** enquanto um comando roda, o pid fica em `data/tmp/preview.json`. Na partida seguinte, se a Shack caiu (o `--watch` reinicia sem avisar), o servidor órfão é encerrado, mas só se o pid ainda for do mesmo processo.
+- **Servidores das tarefas:** no fim de cada tarefa do etnaD, antes do git, o servidor encerra os servidores que ela deixou rodando e registra em `result.verification.stoppedServers` (`{ pid, name, ports }`), ou na nota de passagem se a tarefa falhou. Conta o processo que escuta numa porta, nasceu durante a tarefa, é um programa de servidor (node, python, php…) ou um executável de dentro do projeto, e não tem dono vivo de antes da tarefa. O seu terminal, o VS Code e a prévia ficam de fora. Só no Windows: em outro sistema, nada é encerrado.
 
 ## A Mina: prompts e conferência
 
@@ -280,6 +303,7 @@ O `seq` cresce sempre e serve para replay. Os eventos ficam guardados por 30 dia
 | `reminder.fired`, `timer.finished` | `{ id, text ou label, … }` |
 | `data.changed` | `{ entity }` |
 | `mode.changed` | `{ active }`, com o modo que ficou ativo, ou `null` quando nenhum ficou |
+| `preview.changed` | o `PreviewStatus` completo, a cada mudança de estado e a cada renovação do prazo |
 
 Para quem ficou desconectado, `GET /events?since=<último seq>` devolve o que perdeu, junto com `nextSince` para a próxima chamada.
 

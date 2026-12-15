@@ -1,14 +1,14 @@
-import type { AccountStatus, Device, Memory, Mode, Rule, Workspace } from '@shack/shared';
+import type { AccountStatus, Device, Memory, Mode, Rule } from '@shack/shared';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { QuotaMeter } from './Hud.tsx';
 import { api } from './live.ts';
 import { enablePush, pushStatus } from './Notifications.tsx';
 import { isIOS, isStandalone, pushBlocker } from './pwa.ts';
 
-type Tab = 'persona' | 'memories' | 'rules' | 'mode' | 'workspaces' | 'devices' | 'notifications' | 'account';
+type Tab = 'persona' | 'memories' | 'rules' | 'mode' | 'devices' | 'notifications' | 'account';
 const TABS: Array<[Tab, string]> = [
   ['persona', 'Persona'], ['memories', 'Memórias'], ['rules', 'Regras'], ['mode', 'Modo'],
-  ['workspaces', 'Workspaces'], ['devices', 'Dispositivos'], ['notifications', 'Notificações'], ['account', 'Conta'],
+  ['devices', 'Dispositivos'], ['notifications', 'Notificações'], ['account', 'Conta'],
 ];
 
 export function Settings({ account, onClose }: { account: AccountStatus | null; onClose(): void }) {
@@ -35,7 +35,6 @@ export function Settings({ account, onClose }: { account: AccountStatus | null; 
         {tab === 'memories' && <MemoriesTab />}
         {tab === 'rules' && <RulesTab />}
         {tab === 'mode' && <ModeTab />}
-        {tab === 'workspaces' && <WorkspacesTab />}
         {tab === 'devices' && <DevicesTab />}
         {tab === 'notifications' && <NotificationsTab />}
         {tab === 'account' && <AccountTab account={account} />}
@@ -165,82 +164,6 @@ function ModeTab() {
       </div>
       {active && <p className="small">{active.description}</p>}
     </div>
-  );
-}
-
-function WorkspacesTab() {
-  const [items, setItems] = useState<Workspace[]>([]);
-  const [name, setName] = useState('');
-  const [path, setPath] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const load = () => api<Workspace[]>('/workspaces').then(setItems);
-  useEffect(() => { void load(); }, []);
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    try {
-      await api('/workspaces', { method: 'POST', body: { name, path } });
-      setName('');
-      setPath('');
-      await load();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Não deu certo.'); }
-  };
-  return (
-    <div className="stack">
-      <p className="muted small">Pastas de projeto onde o etnaD pode trabalhar. Ele nunca mexe fora delas. Em repositórios git, cada tarefa ganha um branch próprio, com commit no fim, e o seu branch fica intocado.</p>
-      {items.length === 0 && <p className="muted">Nenhum workspace ainda. Cadastre a pasta de um projeto para o etnaD trabalhar.</p>}
-      <ul className="list">
-        {items.map((w) => <WorkspaceRow key={w.id} ws={w} onChange={load} />)}
-      </ul>
-      <form className="stack" onSubmit={add}>
-        <div className="row">
-          <label htmlFor="wsname" className="sr-only">Nome</label>
-          <input id="wsname" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome, ex.: meu-app" />
-        </div>
-        <div className="row">
-          <label htmlFor="wspath" className="sr-only">Caminho da pasta</label>
-          <input id="wspath" value={path} onChange={(e) => setPath(e.target.value)} placeholder="Caminho completo, ex.: C:\Users\voce\projetos\meu-app" />
-          <button className="btn" type="submit" disabled={!name.trim() || !path.trim()}>Cadastrar</button>
-        </div>
-        {error && <p className="error">{error}</p>}
-      </form>
-    </div>
-  );
-}
-
-function WorkspaceRow({ ws, onChange }: { ws: Workspace; onChange(): Promise<unknown> }) {
-  const [rules, setRules] = useState(ws.autoApprove.join('\n'));
-  const [open, setOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const patch = (body: object) => api(`/workspaces/${ws.id}`, { method: 'PATCH', body }).then(onChange);
-  return (
-    <li className="row-item">
-      <div className="grow">
-        <b>{ws.name}</b>
-        <span className="tags">
-          <span className="tag">{ws.isGitRepo ? 'git' : 'sem git'}</span>
-          {ws.isGitRepo && <span className="tag">{ws.gitBranching ? 'branch por tarefa' : 'trabalha no branch atual'}</span>}
-        </span>
-        <div className="muted small ellipsis">{ws.path}</div>
-      </div>
-      <div className="row">
-        {ws.isGitRepo && <button className="btn small" type="button" onClick={() => void patch({ gitBranching: !ws.gitBranching })}>{ws.gitBranching ? 'Sem branch' : 'Com branch'}</button>}
-        <button className="btn small" type="button" onClick={() => setOpen(!open)} aria-expanded={open}>Comandos liberados</button>
-        {confirmDelete
-          ? <button className="btn small danger" type="button" onClick={() => void api(`/workspaces/${ws.id}`, { method: 'DELETE' }).then(onChange)}>Confirmar</button>
-          : <button className="btn small" type="button" onClick={() => setConfirmDelete(true)}>Remover</button>}
-      </div>
-      {open && (
-        <div className="stack" style={{ flexBasis: '100%' }}>
-          <p className="muted small">Um por linha, além dos do manifesto. Exemplo: <code>Bash(npm run build*)</code>. O resto pede sua aprovação.</p>
-          <label htmlFor={`rules-${ws.id}`} className="sr-only">Comandos liberados</label>
-          <textarea id={`rules-${ws.id}`} rows={4} value={rules} onChange={(e) => setRules(e.target.value)} />
-          <div className="row">
-            <button className="btn small primary" type="button" onClick={() => void patch({ autoApprove: rules.split('\n').map((r) => r.trim()).filter(Boolean) })}>Salvar</button>
-          </div>
-        </div>
-      )}
-    </li>
   );
 }
 

@@ -53,6 +53,10 @@ export type Effort = z.infer<typeof Effort>;
 export const RunnerKind = z.enum(['code', 'text', 'design', 'none']);
 export type RunnerKind = z.infer<typeof RunnerKind>;
 
+/** Se as tarefas do agente acontecem numa pasta de projeto: sempre (o etnaD), se você quiser (a Mina e o Harker) ou nunca. */
+export const WorkspaceUse = z.enum(['required', 'optional', 'none']);
+export type WorkspaceUse = z.infer<typeof WorkspaceUse>;
+
 /** Artigo do nome nos textos: "o etnaD", "a Mina". */
 export const Article = z.enum(['o', 'a']);
 export type Article = z.infer<typeof Article>;
@@ -87,7 +91,7 @@ export const AgentManifest = z.object({
   /** Skills de plugins/shack/skills, pelo nome da pasta. Só o runner design as carrega. */
   skills: listDefault(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use o nome da pasta da skill')),
   tools: z.object({ builtin: listDefault(z.string()), shack: listDefault(z.string()) }).default({ builtin: [], shack: [] }),
-  workspace: z.enum(['required', 'optional', 'none']).default('none'),
+  workspace: WorkspaceUse.default('none'),
   permissions: z.object({
     /** "allowlist": só os comandos de autoApprove rodam sozinhos. "free": tudo dentro do workspace roda, e só o arriscado pede. */
     shell: z.enum(['allowlist', 'free']).default('allowlist'),
@@ -132,6 +136,8 @@ export const AgentInfo = z.object({
   settings: AgentSettings,
   chat: z.boolean(),
   runner: RunnerKind,
+  /** A Oficina oferece quem exige projeto só dentro de um projeto. */
+  workspace: WorkspaceUse,
   status: AgentStatus,
   activity: z.string().nullable(),
   currentTaskId: z.string().nullable(),
@@ -145,6 +151,48 @@ export type AgentInfo = z.infer<typeof AgentInfo>;
 export const Persona = z.object({ content: z.string().max(100_000) });
 export type Persona = z.infer<typeof Persona>;
 
+/* ---------- prévia ---------- */
+/**
+ * Como abrir o projeto no navegador do PC. Quem define é você; o etnaD só propõe no relatório.
+ * Sem comando, a Shack serve a pasta como site estático, na porta da receita.
+ */
+export const PreviewRecipe = z.object({
+  /** Pasta do site, relativa ao projeto, com barras normais. Vazia: a própria pasta do projeto. */
+  dir: z.string().trim().max(300).default(''),
+  /** O comando que sobe o servidor, rodado na pasta do site, com a porta na variável PORT. */
+  command: z.string().trim().max(500).default(''),
+  port: z.number().int().min(1024).max(65535),
+});
+export type PreviewRecipe = z.infer<typeof PreviewRecipe>;
+
+/** Duas receitas iguais: a proposta que já está em uso não aparece de novo. */
+export const sameRecipe = (a: PreviewRecipe | null | undefined, b: PreviewRecipe | null | undefined): boolean =>
+  !!a && !!b && a.dir === b.dir && a.command === b.command && a.port === b.port;
+
+export const PreviewState = z.enum(['stopped', 'starting', 'running', 'failed']);
+export type PreviewState = z.infer<typeof PreviewState>;
+
+/** A prévia no ar. Uma por vez: subir a de outro projeto fecha a anterior. */
+export const PreviewStatus = z.object({
+  workspaceId: z.string().nullable(),
+  state: PreviewState,
+  /** O endereço para abrir no navegador do PC. */
+  url: z.string().nullable(),
+  recipe: PreviewRecipe.nullable(),
+  startedAt: isoDate.nullable(),
+  /** Quando ela para sozinha, se ninguém abrir de novo. */
+  stopsAt: isoDate.nullable(),
+  /** Por que falhou ou parou. */
+  message: z.string().nullable(),
+  /** As últimas linhas que o comando escreveu. */
+  log: z.array(z.string()),
+});
+export type PreviewStatus = z.infer<typeof PreviewStatus>;
+
+/** Um servidor que a tarefa deixou rodando e o sistema encerrou no fim dela. */
+export const StoppedServer = z.object({ pid: z.number().int(), name: z.string(), ports: z.array(z.number().int()) });
+export type StoppedServer = z.infer<typeof StoppedServer>;
+
 /* ---------- workspaces ---------- */
 export const Workspace = z.object({
   id,
@@ -155,6 +203,8 @@ export const Workspace = z.object({
   /** Se verdadeiro e o workspace for um repositório git, cada tarefa ganha um branch próprio. */
   gitBranching: z.boolean(),
   isGitRepo: z.boolean(),
+  /** Como abrir o projeto no navegador. Nulo: sem receita. */
+  preview: PreviewRecipe.nullable(),
   createdAt: isoDate,
 });
 export type Workspace = z.infer<typeof Workspace>;
@@ -171,6 +221,8 @@ export const WorkspacePatch = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   autoApprove: z.array(z.string().min(1).max(200)).max(50).optional(),
   gitBranching: z.boolean().optional(),
+  /** null tira a receita. */
+  preview: PreviewRecipe.nullable().optional(),
 });
 export type WorkspacePatch = z.infer<typeof WorkspacePatch>;
 
@@ -202,6 +254,8 @@ export const Verification = z.object({
   /** Branch e commit da tarefa, para a conferência ler e a correção partir dali. */
   branch: z.string().nullable().optional(),
   commit: z.string().nullable().optional(),
+  /** Servidores locais que a tarefa deixou rodando e o sistema encerrou no fim. */
+  stoppedServers: z.array(StoppedServer).optional(),
 });
 export type Verification = z.infer<typeof Verification>;
 
@@ -265,6 +319,8 @@ export const TaskResult = z.object({
   direction: VisualDirection.optional(),
   /** As imagens que o servidor conferiu em disco. O que o modelo mandar neste campo é descartado. */
   images: z.array(DesignImage).optional(),
+  /** Como abrir o que foi feito, proposto pelo etnaD. Só vale para a prévia depois que você confirma. */
+  preview: PreviewRecipe.optional(),
   /** Escrita só pelo servidor. O que o modelo mandar neste campo é descartado. */
   verification: Verification.optional(),
 });
@@ -353,7 +409,7 @@ export const EventType = z.enum([
   'task.created', 'task.updated', 'task.progress', 'task.waiting_input', 'task.done', 'task.failed', 'task.cancelled',
   'approval.requested', 'approval.resolved',
   'chat.message', 'reminder.fired', 'timer.finished', 'calendar.changed', 'notification.created', 'system.quota', 'data.changed',
-  'mode.changed', 'conversation.changed',
+  'mode.changed', 'conversation.changed', 'preview.changed',
 ]);
 export type EventType = z.infer<typeof EventType>;
 

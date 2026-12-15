@@ -107,6 +107,8 @@ O iPhone só instala apps da web e só entrega notificações com HTTPS. O Tails
 
 **Nota de passagem.** Se uma tarefa falhar ou for cancelada, fica uma nota curta com o que foi feito, o que falhou e o que falta. Ela aparece no histórico do painel e segue para a próxima tentativa, ou para a próxima tarefa no mesmo projeto.
 
+**Prévia no PC.** Na página do projeto, na aba Oficina, o cartão **Prévia** sobe o site e abre `http://localhost:<porta>` no navegador. A receita diz a pasta do site, o comando (por exemplo `npm start`) e a porta; sem comando, a Shack serve a pasta como site estático. O etnaD propõe a receita no relatório, e você toca em **Usar esta**. Os servidores que ele deixar rodando no fim de uma tarefa são encerrados pela Shack.
+
 Comandos que rodam sem perguntar: os de leitura e os de teste do manifesto, como `npm test`, `git status` e `git diff`. Para liberar outros num projeto, use **Comandos liberados** no workspace, por exemplo `Bash(npm run build*)`. `git push` é sempre bloqueado.
 
 Para testar a interface sem gastar cota, ponha `SHACK_RUNNER=simulated` no `.env`. Assim o etnaD só finge trabalhar.

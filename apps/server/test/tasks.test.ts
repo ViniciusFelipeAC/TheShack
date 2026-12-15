@@ -25,6 +25,7 @@ test('lista os quatro agentes, ociosos, com o runner e o artigo de cada um', asy
   assert.deepEqual(r.body[0].models, ['opus', 'sonnet']);
   assert.deepEqual(r.body.map((a: { runner: string }) => a.runner), ['code', 'design', 'text', 'none']);
   assert.deepEqual(r.body.map((a: { article: string }) => a.article), ['o', 'o', 'a', 'o']);
+  assert.deepEqual(r.body.map((a: { workspace: string }) => a.workspace), ['required', 'optional', 'optional', 'none']);
 });
 
 test('tarefa vai de queued a done, com histórico e eventos', async (t) => {
@@ -139,6 +140,17 @@ test('lista tarefas com paginação', async (t) => {
   const second = (await s.call('GET', `/tasks?limit=3&cursor=${first.nextCursor}`)).body;
   assert.equal(second.items.length, 2);
   assert.equal(second.nextCursor, null);
+});
+
+test('filtra tarefas por workspace, e "none" traz as que não têm', async (t) => {
+  const s = setup({ stepMs: 1 }); t.after(s.cleanup);
+  const inProject = await s.call('POST', '/tasks', { assignee: 'etnad', workspaceId: s.ws.id, title: 'No projeto', prompt: 'p' });
+  const loose = await s.call('POST', '/tasks', { assignee: 'renfield', title: 'Solta', prompt: 'p' });
+  const ids = async (q: string) => (await s.call('GET', `/tasks?${q}`)).body.items.map((x: { id: string }) => x.id);
+  assert.deepEqual(await ids(`workspaceId=${s.ws.id}`), [inProject.body.id]);
+  assert.deepEqual(await ids('workspaceId=none'), [loose.body.id]);
+  assert.deepEqual(await ids('workspaceId=outro'), []);
+  assert.equal((await ids('limit=10')).length, 2);
 });
 
 test('no boot, o que estava rodando vira falha', async (t) => {

@@ -9,7 +9,7 @@ import { git } from './git.ts';
 import { describeTool, workspaceGuard } from './guard.ts';
 import { Inbox } from './inbox.ts';
 import { originalRequest, prepareReviewSite, type ReviewSite, reviewPrompt } from './review.ts';
-import { askUser, usageOf } from './sdk-common.ts';
+import { askUser, turnError, usageOf } from './sdk-common.ts';
 
 /** Teto do texto pronto (o prompt). Acima disso, corta e avisa. */
 export const OUTPUT_MAX = 20_000;
@@ -217,7 +217,7 @@ export class TextRunner implements AgentRunner {
         } else if (msg.type === 'result') {
           io.update({ usage: usageOf(msg.modelUsage) });
           inbox.end();
-          if (msg.subtype !== 'success') throw new Error(msg.errors?.join('; ') || `${named(m.name, m.article, 'o', true)} parou com "${msg.subtype}".`);
+          if (msg.subtype !== 'success' || msg.is_error) throw new Error(turnError(msg, named(m.name, m.article, 'o', true)) ?? 'Falhou.');
           return { structured: msg.structured_output, text: msg.result };
         }
       }

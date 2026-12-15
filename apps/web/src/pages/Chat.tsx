@@ -1,8 +1,8 @@
-import { ATTACHMENT_LIMITS, attachmentKind, type AgentInfo, type Approval, type ChatMessage, type ChatStyle, type Conversation } from '@shack/shared';
+import type { AgentInfo, Approval, ChatMessage, ChatStyle, Conversation } from '@shack/shared';
 import { type ClipboardEvent, type DragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { checkFile, type PendingFile, prepareImage, uploadAttachment } from '../attach.ts';
 import { isSendKey } from '../chat-ui.ts';
 import { Portrait } from '../Portrait.tsx';
+import { useAttachments } from '../useAttachments.ts';
 import { MessageAttachments, PendingTray } from './ChatAttachments.tsx';
 import { ConversationMenu } from './ChatHistory.tsx';
 
@@ -25,6 +25,8 @@ type Props = {
   approvals: Approval[];
   /** No celular o chat é uma gaveta: fechada, mostra só o cabeçalho e a caixa de texto. */
   open: boolean;
+  /** Escondido enquanto a aba Oficina está aberta. Fica montado para não perder o texto nem os anexos. */
+  hidden: boolean;
   onOpenChange(open: boolean): void;
   /** Texto para começar a mensagem, vindo do painel de um agente. Muda o `n` a cada pedido. */
   prefill: { text: string; n: number } | null;
@@ -39,10 +41,10 @@ type Props = {
 };
 
 /** Coluna de conversa com o Renfield, sempre ao lado da casa. */
-export function ChatPanel({ conversation, messages, streams, agents, approvals, open, onOpenChange, prefill, onSend, onRespond, onBoard, onNewConversation, onOpenConversation }: Props) {
+export function ChatPanel({ conversation, messages, streams, agents, approvals, open, hidden, onOpenChange, prefill, onSend, onRespond, onBoard, onNewConversation, onOpenConversation }: Props) {
   const [text, setText] = useState('');
   const [style, setStyle] = useState<ChatStyle>('normal');
-  const [files, setFiles] = useState<PendingFile[]>([]);
+  const { files, attach: upload, drop, clear, ready, uploading, failed } = useAttachments();
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(0);
   const [history, setHistory] = useState(false);
@@ -53,7 +55,8 @@ export function ChatPanel({ conversation, messages, streams, agents, approvals, 
   const renfield = agents.find((a) => a.chat);
   const closeHistory = useCallback(() => setHistory(false), []);
 
-  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages, streams, open]);
+  // Escondido, o chat não tem altura: ao voltar para a aba Casa, desce de novo até a última mensagem.
+  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages, streams, open, hidden]);
   useEffect(() => {
     if (!prefill) return;
     setText(prefill.text);
@@ -70,50 +73,19 @@ export function ChatPanel({ conversation, messages, streams, agents, approvals, 
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   }, [text]);
 
-  const patch = (key: string, p: Partial<PendingFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f)));
-  const drop = (key: string) => setFiles((fs) => {
-    const gone = fs.find((f) => f.key === key);
-    if (gone?.preview) URL.revokeObjectURL(gone.preview);
-    return fs.filter((f) => f.key !== key);
-  });
-
   /** Cada arquivo sobe assim que é escolhido: na hora de enviar, só falta a mensagem. */
   const attach = (chosen: File[]) => {
     if (!chosen.length) return;
     onOpenChange(true);
-    const room = ATTACHMENT_LIMITS.perMessage - files.length;
-    setNotice(chosen.length > room ? `No máximo ${ATTACHMENT_LIMITS.perMessage} anexos por mensagem.` : null);
-    for (const original of chosen.slice(0, Math.max(0, room))) {
-      const key = crypto.randomUUID();
-      const problem = checkFile(original.name, original.type, original.size);
-      const isImage = original.type.startsWith('image/') || attachmentKind(original.name, original.type) === 'image';
-      setFiles((fs) => [...fs, {
-        key, name: original.name || 'arquivo', kind: isImage ? 'image' : attachmentKind(original.name, original.type), size: original.size,
-        preview: null, status: problem ? 'error' : 'uploading', error: problem, attachment: null,
-      }]);
-      if (problem) continue;
-      void (async () => {
-        try {
-          const file = await prepareImage(original);
-          patch(key, { name: file.name, size: file.size, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null });
-          patch(key, { status: 'ready', attachment: await uploadAttachment(file) });
-        } catch (err) {
-          patch(key, { status: 'error', error: err instanceof Error ? err.message : 'Não consegui enviar o arquivo.' });
-        }
-      })();
-    }
+    setNotice(upload(chosen));
   };
 
-  const ready = files.filter((f) => f.status === 'ready');
-  const uploading = files.some((f) => f.status === 'uploading');
-  const failed = files.find((f) => f.status === 'error');
   const canSend = !uploading && (text.trim().length > 0 || ready.length > 0);
 
   const send = (value: string) => {
     if (uploading || (!value.trim() && !ready.length)) return;
     onSend(value.trim(), style, ready.map((f) => f.attachment!.id));
-    for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
-    setFiles([]);
+    clear();
     setNotice(null);
     setText('');
     onOpenChange(true);
@@ -135,7 +107,8 @@ export function ChatPanel({ conversation, messages, streams, agents, approvals, 
 
   return (
     <aside
-      className={`chat${open ? ' open' : ''}${dragging > 0 ? ' dragging' : ''}`} aria-label={`Conversa com o ${renfield?.name ?? 'Renfield'}`}
+      className={`chat${open ? ' open' : ''}${dragging > 0 ? ' dragging' : ''}`} aria-label={`Conversa com o ${renfield?.name ?? 'Renfield'}`} hidden={hidden}
+      id="area-casa" role="tabpanel"
       onDragEnter={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging((n) => n + 1); } }}
       onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
       onDragLeave={(e) => { if (hasFiles(e)) setDragging((n) => Math.max(0, n - 1)); }}

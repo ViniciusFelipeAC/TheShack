@@ -12,7 +12,7 @@ import { checkImages } from './design-check.ts';
 import { describeTool, rootsGuard } from './guard.ts';
 import { Inbox } from './inbox.ts';
 import { type RenderEngine, Renderer, type RendererInit, RENDER_LIMITS, renderTool, sha256 } from './render.ts';
-import { askUser, usageOf } from './sdk-common.ts';
+import { askUser, turnError, usageOf } from './sdk-common.ts';
 
 const MCP_SERVER = 'shack-design';
 const BUILTIN = ['Read', 'Glob', 'Grep', 'Write', 'Edit', 'Skill', 'AskUserQuestion'];
@@ -263,7 +263,7 @@ export class DesignRunner implements AgentRunner {
         } else if (msg.type === 'result') {
           io.update({ usage: usageOf(msg.modelUsage) });
           inbox.end();
-          if (msg.subtype !== 'success') throw new Error(msg.errors?.join('; ') || `${named(m.name, m.article, 'o', true)} parou com "${msg.subtype}".`);
+          if (msg.subtype !== 'success' || msg.is_error) throw new Error(turnError(msg, named(m.name, m.article, 'o', true)) ?? 'Falhou.');
           return { structured: msg.structured_output, text: msg.result };
         }
       }

@@ -1,10 +1,11 @@
 import type {
-  AccountStatus, AgentInfo, Approval, ChatMessage, ChatStyle, Conversation, DataEntity, Memory, Mode, Rule, ShackEvent, ShackNotification, Task,
+  AccountStatus, AgentInfo, Approval, ChatMessage, ChatStyle, Conversation, DataEntity, Memory, Mode, PreviewStatus, Rule, ShackEvent, ShackNotification, Task,
 } from '@shack/shared';
-import { type CSSProperties, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgentPanel } from './AgentPanel.tsx';
-import { Dock, type Section, SECTIONS, TopBar, Welcome, Zoom } from './Hud.tsx';
-import { api, ApiError, type Connection, Live, tokenStore } from './live.ts';
+import { AreaTabs, Dock, type Section, SECTIONS, TopBar, Welcome, Zoom } from './Hud.tsx';
+import { api, type Connection, Live, tokenStore } from './live.ts';
+import { Login } from './Login.tsx';
 import { NotificationsPanel, Toasts } from './Notifications.tsx';
 import { AgendaPage } from './pages/Agenda.tsx';
 import { BoardPage } from './pages/Board.tsx';
@@ -12,15 +13,18 @@ import { ChatPanel } from './pages/Chat.tsx';
 import { ListsPage } from './pages/Lists.tsx';
 import { NotesPage } from './pages/Notes.tsx';
 import { RemindersPage } from './pages/Reminders.tsx';
-import { defaultDeviceName, isIOS, isStandalone } from './pwa.ts';
+import { Workshop } from './pages/Workshop.tsx';
 import { SceneCanvas } from './SceneCanvas.tsx';
 import type { MapName, SceneHandle, Weather } from './scene/engine.ts';
 import { houseOrder } from './scene/model.ts';
 import { Settings } from './Settings.tsx';
 import { Splitter, useChatWidth } from './Splitter.tsx';
+import { type Area, areaBadges, parseArea } from './workshop.ts';
 
 const WEATHER_KEY = 'shack.weather';
 const WELCOME_KEY = 'shack.welcome.v1';
+// A aba aberta (Casa ou Oficina) volta igual na próxima vez, em cada aparelho.
+const AREA_KEY = 'shack.area';
 const sectionFromHash = (): Section | null => {
   const h = location.hash.replace('#', '');
   return SECTIONS.some(([s]) => s === h) ? (h as Section) : null;
@@ -45,81 +49,6 @@ export function App() {
   if (state === 'checking') return <main className="center"><p className="muted">Abrindo a casa…</p></main>;
   if (state === 'login') return <Login onDone={() => setState('in')} />;
   return <Shell onLogout={logout} />;
-}
-
-function Login({ onDone }: { onDone(): void }) {
-  const touch = matchMedia('(pointer: coarse)').matches;
-  const [mode, setMode] = useState<'code' | 'token'>(touch ? 'code' : 'token');
-  const [token, setToken] = useState('');
-  const [code, setCode] = useState('');
-  const [name, setName] = useState(defaultDeviceName);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const offline = 'Não consegui falar com o servidor. Ele está rodando?';
-  // No iPhone, o app instalado não enxerga o login feito no Safari: o certo é instalar primeiro e entrar pelo ícone.
-  const installFirst = isIOS() && !isStandalone();
-
-  const submitToken = async (e: FormEvent) => {
-    e.preventDefault();
-    tokenStore.set(token.trim());
-    try { await api('/me'); onDone(); } catch (err) {
-      tokenStore.clear();
-      setError(err instanceof ApiError && err.status === 401 ? 'Esse token não foi aceito. Confira se copiou inteiro.' : offline);
-    }
-  };
-  const submitCode = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api<{ token: string }>('/auth/pair', { method: 'POST', body: { code: code.trim(), deviceName: name.trim() || 'Celular', kind: touch ? 'mobile' : 'web' } });
-      tokenStore.set(r.token);
-      onDone();
-    } catch (err) {
-      setError(!(err instanceof ApiError) || err.status >= 500 ? offline
-        : err.status === 429 ? 'Muitas tentativas erradas. Espere alguns minutos e gere um código novo no computador.'
-          : 'Esse código não vale: confira os números ou gere outro no computador (ele dura 5 minutos e só funciona uma vez).');
-    }
-    setBusy(false);
-  };
-
-  return (
-    <main className="center">
-      <div className="panel login">
-        <h1 className="brand">THE SHACK</h1>
-        {installFirst && (
-          <div className="box warn">
-            <p><b>Instale antes de entrar.</b> Toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo) e depois em <b>Adicionar à Tela de Início</b>. Abra a Shack pelo ícone novo e entre por lá: assim ela abre em tela cheia e pode mandar notificações.</p>
-          </div>
-        )}
-        <div className="seg" role="tablist">
-          <button type="button" role="tab" aria-pressed={mode === 'code'} onClick={() => { setMode('code'); setError(null); }}>Código de pareamento</button>
-          <button type="button" role="tab" aria-pressed={mode === 'token'} onClick={() => { setMode('token'); setError(null); }}>Token</button>
-        </div>
-        {mode === 'code' ? (
-          <form className="stack" onSubmit={submitCode}>
-            <p>No computador, abra <b>Menu</b>, <b>Configurações</b>, <b>Dispositivos</b> e toque em <b>Gerar código</b>.</p>
-            <label htmlFor="code" className="sr-only">Código de 6 dígitos</label>
-            <input id="code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              inputMode="numeric" pattern="\d{6}" autoComplete="one-time-code" placeholder="000000" autoFocus={!installFirst} />
-            <label htmlFor="devname" className="small muted">Nome deste aparelho</label>
-            <input id="devname" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" />
-            {error && <p className="error">{error}</p>}
-            <button className="btn primary" type="submit" disabled={code.length !== 6 || busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
-          </form>
-        ) : (
-          <form className="stack" onSubmit={submitToken}>
-            <p>Cole o token deste dispositivo para entrar.</p>
-            <label htmlFor="token" className="sr-only">Token</label>
-            <input id="token" value={token} onChange={(e) => setToken(e.target.value)} placeholder="shk_…" autoFocus={!touch} autoComplete="off" autoCapitalize="off" spellCheck={false} />
-            {error && <p className="error">{error}</p>}
-            <button className="btn primary" type="submit" disabled={!token.trim()}>Entrar</button>
-            <p className="muted small">Não tem um token? Na pasta do projeto, rode <code>npm run token -- --name "Meu PC"</code>.</p>
-          </form>
-        )}
-      </div>
-    </main>
-  );
 }
 
 function Shell({ onLogout }: { onLogout(): void }) {
@@ -147,8 +76,13 @@ function Shell({ onLogout }: { onLogout(): void }) {
     return w === 'rain' || w === 'clear' ? w : 'fog';
   });
   const [welcome, setWelcome] = useState(() => stored(WELCOME_KEY) !== '1');
-  const [chatOpen, setChatOpen] = useState(false);
+  // No celular, o painel ao lado é uma gaveta; aberta ou fechada, vale para as duas abas.
+  const [sideOpen, setSideOpen] = useState(false);
+  const [area, setArea] = useState<Area>(() => parseArea(stored(AREA_KEY)));
   const [prefill, setPrefill] = useState<{ text: string; n: number } | null>(null);
+  const [want, setWant] = useState<{ agentId: string; n: number } | null>(null);
+  // A prévia no ar (uma por vez), para a Oficina. Chega pelo evento preview.changed.
+  const [preview, setPreview] = useState<PreviewStatus | null>(null);
   const [chatWidth, setChatWidth] = useChatWidth();
   const live = useRef<Live | null>(null);
   const scene = useRef<SceneHandle | null>(null);
@@ -180,6 +114,7 @@ function Shell({ onLogout }: { onLogout(): void }) {
 
   const refresh = useCallback(async () => {
     countReview().catch(() => {});
+    api<PreviewStatus>('/preview').then(setPreview).catch(() => {});
     const chat = async () => {
       const c = await api<Conversation>('/conversations/current');
       return [c, await api<ChatMessage[]>(`/conversations/${encodeURIComponent(c.id)}/messages?limit=100`)] as const;
@@ -233,6 +168,9 @@ function Shell({ onLogout }: { onLogout(): void }) {
       case 'mode.changed':
         setMode((data as { active: Mode | null }).active?.name ?? null);
         break;
+      case 'preview.changed':
+        setPreview(data as unknown as PreviewStatus);
+        break;
       case 'data.changed': {
         const entity = (data as { entity: DataEntity }).entity;
         setVersions((v) => ({ ...v, [entity]: v[entity] + 1 }));
@@ -279,10 +217,13 @@ function Shell({ onLogout }: { onLogout(): void }) {
       api(`/approvals/${id}`, { method: 'POST', body: { decision, answer } }).catch(() => {});
     }
   };
+  const changeArea = useCallback((a: Area) => { store(AREA_KEY, a); setArea(a); }, []);
+  // Quadro, agenda, lembretes, listas e notas são da Casa: abrir um deles traz a aba Casa junto.
   const go = useCallback((s: Section | null) => {
     history.replaceState(null, '', s ? `#${s}` : location.pathname + location.search);
     setSection(s);
-  }, []);
+    if (s) changeArea('casa');
+  }, [changeArea]);
   const closeToast = useCallback((id: string) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const select = useCallback((id: string) => setFocusId((cur) => (cur === id ? null : id)), []);
   const openTask = (taskId: string) => {
@@ -290,8 +231,16 @@ function Shell({ onLogout }: { onLogout(): void }) {
   };
   const ask = (text: string) => {
     setFocusId(null);
-    setChatOpen(true);
+    changeArea('casa');
+    setSideOpen(true);
     setPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 }));
+  };
+  /** Do painel de um agente para o pedido direto na Oficina, com ele já escolhido. */
+  const newTask = (agentId: string) => {
+    setFocusId(null);
+    changeArea('oficina');
+    setSideOpen(true);
+    setWant((w) => ({ agentId, n: (w?.n ?? 0) + 1 }));
   };
   const closeWelcome = () => { store(WELCOME_KEY, '1'); setWelcome(false); };
   const changeWeather = (w: Weather) => { store(WEATHER_KEY, w); setWeather(w); };
@@ -330,6 +279,9 @@ function Shell({ onLogout }: { onLogout(): void }) {
   // O painel de quem programa também acompanha a Mina: as conferências das entregas dele rodam na fila dela.
   const panelVersion = !focused ? 0 : (taskVersions[focused.id] ?? 0)
     + (focused.runner === 'code' ? agents.filter((x) => x.runner === 'text').reduce((n, x) => n + (taskVersions[x.id] ?? 0), 0) : 0);
+  // A Oficina se atualiza com qualquer evento de tarefa de quem não é de chat.
+  const workshopVersion = agents.filter((a) => !a.chat).reduce((n, a) => n + (taskVersions[a.id] ?? 0), 0);
+  const badges = useMemo(() => areaBadges(approvals, agents), [approvals, agents]);
   const butler = agents.find((a) => a.chat) ?? null;
   const lastReply = useMemo(() => [...messages].reverse().find((m) => m.role === 'assistant' && m.kind !== 'task_notice') ?? null, [messages]);
   const quota = account?.quota ?? null;
@@ -362,7 +314,7 @@ function Shell({ onLogout }: { onLogout(): void }) {
         {focused && (
           <AgentPanel
             agent={focused} agents={agents} sceneActivity={sceneActivity[focused.id] ?? null} approvals={approvals} account={account}
-            version={panelVersion} onRespond={respond} onAsk={ask} onClose={() => setFocusId(null)}
+            version={panelVersion} onRespond={respond} onAsk={ask} onNewTask={newTask} onClose={() => setFocusId(null)}
           />
         )}
         {section && (
@@ -387,11 +339,18 @@ function Shell({ onLogout }: { onLogout(): void }) {
 
       <Splitter width={chatWidth} onChange={setChatWidth} />
 
-      <ChatPanel
-        conversation={conversation} messages={messages} streams={streams} agents={agents} approvals={approvals}
-        open={chatOpen} onOpenChange={setChatOpen} prefill={prefill} onSend={send} onRespond={respond} onBoard={() => go('quadro')}
-        onNewConversation={newConversation} onOpenConversation={openConversation}
-      />
+      <div className={`side${sideOpen ? ' open' : ''}`} data-area={area}>
+        <AreaTabs area={area} badges={badges} onChange={changeArea} />
+        <ChatPanel
+          conversation={conversation} messages={messages} streams={streams} agents={agents} approvals={approvals}
+          open={sideOpen} hidden={area !== 'casa'} onOpenChange={setSideOpen} prefill={prefill} onSend={send} onRespond={respond} onBoard={() => go('quadro')}
+          onNewConversation={newConversation} onOpenConversation={openConversation}
+        />
+        <Workshop
+          agents={agents} approvals={approvals} version={workshopVersion} open={sideOpen} hidden={area !== 'oficina'} onOpenChange={setSideOpen}
+          onRespond={respond} want={want} preview={preview} onAgent={setFocusId}
+        />
+      </div>
 
       <Toasts items={toasts} onClose={closeToast} onOpenTask={openTask} />
       {bellOpen && <NotificationsPanel onClose={() => setBellOpen(false)} onRead={() => setUnread(0)} />}

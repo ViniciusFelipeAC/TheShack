@@ -17,7 +17,7 @@ import { registerAssistantRoutes } from './assistant-routes.ts';
 import { registerDesignRoutes } from './design-routes.ts';
 import { WsHub, wsHandler } from './ws.ts';
 
-export const API_VERSION = '0.12.0';
+export const API_VERSION = '0.14.0';
 
 const PUBLIC_PATHS = new Set(['/api/v1/health', '/api/v1/auth/pair', '/api/v1/openapi.json', '/api/v1/ws']);
 
@@ -150,11 +150,16 @@ export function createApp(shack: Shack) {
     request: {
       query: z.object({
         status: TaskStatus.optional(), assignee: z.string().optional(),
+        workspaceId: z.string().optional().openapi({ description: 'Só as tarefas deste workspace. "none" traz as que não têm workspace.' }),
         limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional(),
       }),
     },
     responses: { 200: { ...J(page(Task)), description: 'Página de tarefas' }, 400: ERRORS[400], 401: ERRORS[401] },
-  }), (c) => c.json(tasks.list(c.req.valid('query')), 200));
+  }), (c) => {
+    const q = c.req.valid('query');
+    // Os ids de workspace são UUIDs: "none" nunca colide com um deles.
+    return c.json(tasks.list({ ...q, workspaceId: q.workspaceId === 'none' ? null : q.workspaceId }), 200);
+  });
 
   api.openapi(createRoute({
     method: 'post', path: '/tasks', tags: ['Tarefas'], summary: 'Cria uma tarefa para um agente',

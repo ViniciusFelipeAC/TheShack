@@ -51,7 +51,7 @@ export function renfieldTools(d: RenfieldToolDeps): RenfieldTool[] {
     if (d.registry.get(assignee)?.manifest?.workspace !== 'required') return undefined;
     const all = d.workspaces.list();
     if (all.length === 1) return all[0]!.id;
-    if (all.length === 0) throw new Error('Nenhum workspace cadastrado. Peça ao dono da casa para cadastrar a pasta do projeto nas configurações.');
+    if (all.length === 0) throw new Error('Nenhum workspace cadastrado. Peça ao dono da casa para cadastrar a pasta do projeto na aba Oficina.');
     throw new Error(`Há ${all.length} workspaces. Pergunte ao dono da casa em qual deles trabalhar: ${all.map((w) => w.name).join(', ')}.`);
   };
 

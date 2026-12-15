@@ -4,6 +4,7 @@ import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 import type { Workspace, WorkspaceInput, WorkspacePatch } from '@shack/shared';
 import { type Db, now, parseJson } from '../db/database.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { checkRecipe } from './preview-recipe.ts';
 
 type Row = Record<string, unknown>;
 
@@ -55,8 +56,14 @@ export class Workspaces {
       throw conflict(`Já existe um workspace chamado "${patch.name}".`);
     }
     const next = { ...cur, ...patch };
-    this.#db.prepare('UPDATE workspaces SET name = ?, auto_approve = ?, git_branching = ? WHERE id = ?')
-      .run(next.name, JSON.stringify(next.autoApprove), next.gitBranching ? 1 : 0, id);
+    // A pasta da receita fica dentro do projeto e precisa existir: é nela que o comando roda.
+    if (patch.preview) {
+      const checked = checkRecipe(cur.path, patch.preview);
+      if ('error' in checked) throw badRequest(checked.error);
+      next.preview = checked.recipe;
+    }
+    this.#db.prepare('UPDATE workspaces SET name = ?, auto_approve = ?, git_branching = ?, preview = ? WHERE id = ?')
+      .run(next.name, JSON.stringify(next.autoApprove), next.gitBranching ? 1 : 0, next.preview ? JSON.stringify(next.preview) : null, id);
     return this.get(id)!;
   }
 
@@ -85,6 +92,7 @@ export class Workspaces {
       autoApprove: parseJson<string[]>(r.auto_approve) ?? [],
       gitBranching: Number(r.git_branching) === 1,
       isGitRepo: existsSync(join(path, '.git')),
+      preview: parseJson<Workspace['preview']>(r.preview) ?? null,
       createdAt: String(r.created_at),
     };
   }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { CopyButton } from './CopyButton.tsx';
 import { DesignDetails } from './DesignReport.tsx';
 import { api } from './live.ts';
+import { recipeText } from './workshop.ts';
 
 const VERIFY_TEXT = { ok: 'conferida', suspect: 'suspeita', unverified: 'não conferida' } as const;
 const ITEM_TEXT = { met: 'atendido', partial: 'parcial', missing: 'faltou' } as const;
@@ -11,7 +12,8 @@ type SendProps = { label: string; to: AgentInfo; base: { title: string; prompt: 
 
 /**
  * Manda o texto pronto como tarefa nova, filha desta: o seu toque é a aprovação.
- * Sem workspace definido (o prompt), pergunta em qual projeto; a correção já vai para o projeto conferido.
+ * Sem projeto definido, pergunta em qual. O prompt pedido dentro de um projeto (pela Oficina) vai para ele,
+ * e a correção vai para o projeto conferido.
  */
 function SendButton({ label, to, base, workspaceId }: SendProps) {
   const [open, setOpen] = useState(false);
@@ -46,7 +48,7 @@ function SendButton({ label, to, base, workspaceId }: SendProps) {
       {open && (
         <div className="row wrap">
           {list === null && <span className="meta">Carregando os projetos…</span>}
-          {list?.length === 0 && <span className="meta">Nenhum projeto cadastrado. Cadastre em Configurações, Workspaces.</span>}
+          {list?.length === 0 && <span className="meta">Nenhum projeto cadastrado. Cadastre na aba Oficina.</span>}
           {list && list.length > 0 && (
             <>
               <label className="sr-only" htmlFor={`ws-${base.parentId}`}>Projeto</label>
@@ -132,7 +134,10 @@ export function TaskReport({ task: t, agents, review }: Props) {
           <div className="row wrap">
             <CopyButton text={r.output} />
             {!t.reviewOf && coder && (
-              <SendButton label={`Mandar para ${named(coder.name, coder.article)}`} to={coder} base={{ title: t.title.replace(/^prompt:\s*/i, '').slice(0, 200), prompt: r.output, parentId: t.id }} />
+              <SendButton
+                label={`Mandar para ${named(coder.name, coder.article)}`} to={coder} workspaceId={t.workspaceId}
+                base={{ title: t.title.replace(/^prompt:\s*/i, '').slice(0, 200), prompt: r.output, parentId: t.id }}
+              />
             )}
             {t.reviewOf && fixTarget && (
               <SendButton
@@ -145,10 +150,17 @@ export function TaskReport({ task: t, agents, review }: Props) {
       )}
       {r.changes.length > 0 && <ul className="dlist">{r.changes.map((c) => <li key={c.path}><code>{c.path}</code> {c.what}</li>)}</ul>}
       {r.howToTest && <p className="meta">Como testar: {r.howToTest}</p>}
+      {r.preview && <p className="meta">Prévia proposta: {recipeText(r.preview)}. Ela se usa no cartão Prévia do projeto.</p>}
       {r.notes && <p className="meta pre">{r.notes}</p>}
       {r.verification && (
         <p className="meta">Conferência do servidor ({VERIFY_TEXT[r.verification.status]}): {r.verification.reason}{r.verification.diffstat ? ` · ${r.verification.diffstat}` : ''}</p>
       )}
+      {r.verification?.stoppedServers?.length ? (
+        <p className="meta">
+          O sistema encerrou {r.verification.stoppedServers.length === 1 ? 'um servidor que a tarefa deixou rodando' : 'servidores que a tarefa deixou rodando'}:{' '}
+          {r.verification.stoppedServers.map((s) => `${s.name} na porta ${s.ports.join(', ')}`).join('; ')}.
+        </p>
+      ) : null}
       {doer?.runner === 'code' && reviewer && t.status === 'done' && (
         review
           ? <p className="meta">{reviewStatus(review, reviewer)}</p>

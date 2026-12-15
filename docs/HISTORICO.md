@@ -146,19 +146,114 @@ Os planos detalhados de cada fase saíram da pasta em 2026-11-25 e estão no com
   - A consulta não gasta modelo e vai no máximo uma vez por minuto.
   - Tocar no canto mostra também os tokens das tarefas de cada agente. O chat do Renfield não entra nessa soma.
 
+### Casa e Oficina, primeira etapa (2026-12-10)
+
+**Pedido seu:** separar o trabalho com projetos do dia a dia do Renfield em duas abas, Casa e Oficina.
+
+**Como ficou:**
+- **As abas trocam o painel ao lado da casa** (no celular, a gaveta de baixo). A cena é a mesma nas duas.
+  - **Casa:** o chat do Renfield, como antes, com o Quadro, a agenda e as listas.
+  - **Oficina:** os projetos, o que cada um tem rodando, a fila e as entregas.
+- **As duas abas ficam montadas.** Trocar de aba não perde o texto nem os anexos que você escrevia.
+- **Abrir o Quadro, a agenda ou as listas pelo Menu traz a aba Casa junto.**
+- **O número na aba de trás** conta os pedidos de aprovação que esperam você lá.
+
+**A Oficina:**
+- **Os workspaces saíram de Configurações e viraram os projetos da Oficina.** O cadastro e os ajustes (branch por tarefa, comandos liberados, remover) ficam na página de cada projeto.
+- **"Sem projeto"** junta as tarefas sem workspace: os posts do Harker e os prompts soltos da Mina.
+- **Pedido direto:** você escolhe o agente, escreve e manda, sem passar pelo Renfield. Isso poupa a volta do chat (8,7 s na mediana, mais cota), e o texto vai do jeito que você escreveu.
+  - O título é a primeira linha do pedido. Para a Mina, ganha "Prompt:" na frente.
+  - O etnaD só aparece dentro de um projeto. O Harker recebe fotos anexadas.
+- **O prompt que a Mina escreve dentro de um projeto vai direto para o etnaD naquele projeto,** sem perguntar qual. Fora de um projeto, continua perguntando.
+- **As conferências da Mina aparecem no projeto da entrega conferida.** Elas não levam workspace, então o app liga cada uma pelo `reviewOf`.
+- **No painel de um agente da Oficina,** o botão **Nova tarefa** abre o pedido direto com ele escolhido.
+
+**Decisões minhas, para você confirmar:**
+- O Renfield continua podendo mandar tarefas pelo chat.
+- Os avisos de tarefa e os pedidos de aprovação continuam também no chat. A Oficina mostra só os pedidos dos agentes dela.
+- A câmera da cena não muda com a aba. Mexer nela pede dividir antes o `engine.ts`, que está com 465 linhas.
+
+**Contrato:**
+- `AgentInfo.workspace` (`required`, `optional` ou `none`, vindo do manifesto).
+- `GET /tasks?workspaceId=`, com `none` para as tarefas sem workspace.
+- A API foi para a versão 0.13.0.
+
+**Testado:** numa Shack de teste com o runner simulado, pelo Edge sem janela, no computador e na emulação do iPhone 13. O teste fez um pedido à Mina pela Oficina e mandou o prompt pronto ao etnaD no mesmo projeto.
+
+### Prévia no PC (2026-12-10)
+
+**Pedido seu:** ver como ficaram os sites e projetos do etnaD. Por ora só no PC; o iPhone fica para depois.
+
+**O que motivou:**
+- O etnaD já subia servidor local para testar. Na correção da barbearia, ele deixou um rodando na porta 3000 e avisou no relatório que não o encerrou, porque encerrar processo pede aprovação.
+- Esse servidor ficava sem dono. Ninguém o parava, a porta seguia ocupada para a tarefa seguinte, e você só sabia dele lendo o relatório.
+
+**Como ficou:**
+- **O cartão Prévia na página de cada projeto da Oficina:** a receita, **Subir prévia**, **Abrir localhost:porta**, **Reiniciar**, **Parar** e o log quando falha. Na lista de projetos, o que está no ar ganha a etiqueta "prévia no ar".
+- **A receita é sua:** a pasta do site dentro do projeto, o comando e a porta. Sem comando, a própria Shack serve a pasta como site estático, que é o caso da `orbita`.
+- **O etnaD propõe a receita no relatório** (`result.preview`), e o cartão mostra a proposta com **Usar esta** e **Dispensar**. Ele também recebe a receita atual no pedido, para saber a porta.
+- **Uma prévia por vez,** como uma tarefa por vez por agente. Subir a de outro projeto fecha a anterior.
+- **A Shack é a dona do processo:**
+  - avisa se a porta já está ocupada;
+  - para sozinha uma hora depois do último **Abrir**;
+  - encerra o processo e os filhos dele;
+  - mata a sobra de uma queda na partida seguinte, conferindo pela hora em que o processo nasceu, porque o Windows reaproveita pids.
+- **Fim das tarefas do etnaD:** antes do git, o servidor encerra os servidores que a tarefa deixou rodando e registra no relatório.
+  - Vem antes do git porque, no Windows, um servidor aberto segura arquivos (um SQLite, por exemplo) e a volta para o seu branch falharia.
+  - Conta o processo que escuta numa porta, nasceu durante a tarefa, é um programa de servidor e não tem dono vivo de antes da tarefa. O seu terminal, o VS Code, o `--watch` da Shack e a prévia ficam de fora.
+  - A regra nova do etnaD diz que ele pode subir servidor para testar e que não precisa pedir para encerrar.
+
+**Decisões minhas, para você confirmar:**
+- O comando da receita roda com as suas permissões, sem a guarda do etnaD: é o mesmo que você rodar `npm start` na mão. Por isso ele só roda no seu toque, nunca sozinho depois de uma entrega.
+- O prazo de 1 hora é renovado pelo **Abrir**, e não pelo uso: a Shack não vê o tráfego de um servidor que não é dela.
+- A prévia de uma entrega com branch mostra a pasta do projeto como está, ou seja, o seu branch. A cópia do commit fica para uma próxima etapa, se você usar branch por tarefa. O "Etnad geral" não usa git, então hoje a pasta já é a entrega.
+- A limpeza só funciona no Windows. A lista de processos vem de uma chamada ao PowerShell, que leva cerca de 1 s no fim de cada tarefa. O `netstat` seria mais rápido, mas escreve "ESCUTANDO" no Windows em português.
+
+**Contrato:**
+- `Workspace.preview`, na migration `010_preview.sql`;
+- `result.preview` e `verification.stoppedServers`;
+- `GET /preview`, `POST /workspaces/{id}/preview` e `DELETE /preview`;
+- o evento `preview.changed`;
+- a API foi para a versão 0.14.0.
+
+**Testado:**
+- 10 testes novos no servidor, com sites e servidores de verdade em portas livres. Um deles abre um servidor por um `cmd` que sai logo, como um `Start-Process`, e confere que a limpeza acha o órfão pela lista real de processos do Windows e o encerra.
+- Numa Shack de teste, pelo Edge sem janela, no computador: a proposta, o **Usar esta**, a subida, o site abrindo, a troca de projeto fechando a prévia anterior e a falha com o log.
+
+### Gasto dos agentes e o limite que virava "concluído" (2026-12-14)
+
+**Medido** pelas sessões gravadas do Claude Code, na janela de 5 horas que acabou em 2026-12-10. O custo é o equivalente em API que o próprio Claude Code calcula, o melhor termômetro da cota que temos:
+
+| Quem | Custo equivalente | Contexto máximo | Chamadas ao modelo |
+|---|---|---|---|
+| Sessão de desenvolvimento no VS Code (Opus) | ~US$ 9,10 | ~230 mil | 85 em 18 min |
+| etnaD, site da Agendly (Opus, esforço alto) | US$ 5,91 | 260 mil | 47 |
+| Harker, teste de imagem (Opus) | US$ 0,68 | 51 mil | 9 |
+| Mina, o prompt (Sonnet) | US$ 0,41 | 54 mil | 8 |
+
+- O "265 mil" que o app mostra para a Mina soma 208 mil de leitura do cache. Esse cache é o contexto relido a cada chamada, e cada token dele pesa cerca de um décimo de um token novo.
+- O etnaD leu uns 50 arquivos da barbearia-v2 antes de escrever, e o contexto foi de 23 mil para 151 mil. As 37 chamadas seguintes releram esse contexto.
+- O prompt da Mina tinha 19.764 caracteres para um pedido de 1.277. Ela acrescentou pedidos que você não fez: converter o texto do logo em curvas, cortar as fontes e um teto de 200 KB. O etnaD gastou umas 16 chamadas e 33 mil tokens de saída só com as ferramentas de fonte e de logo.
+- **Bug corrigido:** o limite do plano chega do SDK como `subtype: "success"` com `is_error`. Os três runners só olhavam o `subtype`, e por isso o etnaD e a conferência da Mina saíram como "concluídos", com o aviso "You've hit your session limit" no resumo. Agora viram falha, e o "tentar de novo" continua a sessão. A nota de passagem também ignora esse aviso. Há 1 teste novo.
+
 ## Pendente e sem teste de verdade
 
 - **No iPhone:**
+  - as abas Casa e Oficina no app instalado, com o teclado aberto no pedido direto;
   - conferir que a faixa vazia sumiu no app instalado;
   - o push chegando de verdade;
   - a câmera e a Fototeca pelo **+**, com o HEIC virando JPEG;
   - salvar as imagens do Harker nas Fotos, que depende do HTTPS do Tailscale.
+- **Prévia:**
+  - uma tarefa real do etnaD que sobe servidor para testar, para ver a limpeza no fim e a receita proposta;
+  - a barbearia (`npm start`, porta 3000) e o Já Pod Quitar (Flask, no venv) pela prévia. O `run.py` pode ter a porta fixa no código; aí a receita usa a dele.
 - **Agentes:**
   - a conferência da Mina sobre uma entrega real do etnaD, e uma correção;
   - cancelar uma tarefa real do etnaD no meio;
   - o custo do Harker no Opus num carrossel de 5 imagens, antes de fixar o modelo.
 - **Riscos:**
   - O uso do plano depende de uma função do SDK marcada como experimental. Se ela mudar, o painel diz "Indisponível".
+  - O teste das rotas de uso do plano (`apps/server/test/usage.test.ts`) usa janelas que renovavam em 26/11 e 2/12 e falha desde que essas datas passaram. Ele precisa de datas relativas a hoje.
   - O `npm audit` aponta falhas no `hono`, no `@hono/node-server` (uma delas burla regras de acesso por caminho com barra invertida) e no `body-parser`. É preciso atualizar.
 
 ## Próximos passos
@@ -172,7 +267,17 @@ Os planos detalhados de cada fase saíram da pasta em 2026-11-25 e estão no com
    - **O cavalete na ala:** a estação `easel`, a pose `paint`, o avental e a câmera do Harker, e a tela se pintando aos poucos.
 2. **Tailscale no iPhone:** a VPN ligada, o app aberto pelo endereço do Tailscale, o pareamento dentro do app instalado e o teste de push.
 3. **Atualizar os pacotes** com falha de segurança.
-4. **Backlog,** só quando você pedir:
+4. **Oficina, próximas etapas:**
+   - criar um projeto novo pelo app (pasta, `git init` e cadastro), dentro de uma pasta-raiz que você escolher;
+   - tirar do chat os avisos de tarefa, se você quiser, e separar o sino por aba;
+   - uma linha de resumo dos projetos no Quadro;
+   - a identidade visual (o BrandKit da 9.4) na página do projeto;
+   - a lista de branches do etnaD esperando revisão, com o resumo do diff.
+5. **Prévia, próximas etapas:**
+   - no iPhone, por uma porta própria no Tailscale, com chave no endereço;
+   - a prévia do branch de uma tarefa, numa cópia do commit, como a da conferência da Mina;
+   - capturas de tela no relatório, em 390 e 1280 px, com o Edge que o Harker já usa.
+6. **Backlog,** só quando você pedir:
    - personalidade com humores;
    - um agente companheiro para conversar;
    - o Google Calendar;

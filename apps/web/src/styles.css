@@ -63,7 +63,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.5; font-family: ui-mono
 .house-app { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
   padding: max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 html[data-keyboard] .house-app { padding-bottom: 8px; }
-/* No computador, o divisor ocupa o vão entre a casa e o chat; a largura do chat vem de --chat-w (Splitter.tsx). */
+/* No computador, o divisor ocupa o vão entre a casa e o painel (Casa ou Oficina); a largura vem de --chat-w (Splitter.tsx). */
 @media (min-width: 900px) { .house-app { grid-template-columns: minmax(0, 1fr) 12px var(--chat-w, 380px); column-gap: 0; } }
 .splitter { display: none; }
 @media (min-width: 900px) {
@@ -153,8 +153,18 @@ html.resizing, html.resizing * { cursor: col-resize !important; user-select: non
 .wcard li { display: flex; gap: 10px; }
 .wcard li b { color: var(--amber); font-weight: 700; flex: none; width: 18px; }
 
+/* ---------- o painel ao lado da casa: as abas Casa (chat do Renfield) e Oficina (projetos) ---------- */
+.side { min-height: 0; display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+/* As duas abas ficam montadas, para não perder o que você escrevia; a escondida sai do layout. */
+.side > [hidden] { display: none; }
+.area-tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
+.area-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer; color: var(--muted); font-family: var(--font-brand); font-weight: 600; font-size: 18px; letter-spacing: 0.08em; line-height: 1.25; }
+.area-tabs button:hover { color: var(--ink); }
+.area-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--amber); }
+.area-tabs .badge { font-family: var(--font-ui); letter-spacing: 0; }
+
 /* ---------- chat do Renfield ---------- */
-.chat { min-height: 0; display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .chead { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .chead .portrait { width: 40px; height: 40px; }
 .chead .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -261,19 +271,22 @@ textarea.prose { font-family: var(--font-ui); font-size: 15px; }
 
 .short { display: none; }
 
-/* ---------- celular: o chat vira gaveta por cima da casa ---------- */
+/* ---------- celular: o painel (chat ou Oficina) vira gaveta por cima da casa ---------- */
 @media (max-width: 899px) {
   .house-app { position: relative; }
   .stage { height: 100%; }
-  .chat { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 10; max-height: 70%; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.45); }
-  html[data-keyboard] .chat { bottom: 8px; max-height: calc(100% - 16px); }
+  .side { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 10; max-height: 70%; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.45); }
+  html[data-keyboard] .side { bottom: 8px; max-height: calc(100% - 16px); }
+  .area-tabs button { padding: 6px 10px; font-size: 16.5px; }
   .chat:not(.open) .msgs, .chat:not(.open) .chips, .chat:not(.open) .chat-approvals { display: none; }
   .ctoggle { display: inline-flex; }
   /* Gaveta fechada mostra só o essencial; aberta, os botões de conversa entram e o retrato sai no celular estreito. */
   .chat:not(.open) .conv-btn, .chat:not(.open) .conv-menu { display: none; }
   .chead { gap: 6px; }
-  /* Cartões em coluna, retrato em cima e nome embaixo: quatro agentes cabem na largura do iPhone sem rolar. */
-  .dock { bottom: 140px; right: 10px; gap: 6px; max-width: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* Cartões em coluna, retrato em cima e nome embaixo: quatro agentes cabem na largura do iPhone sem rolar.
+     Ficam logo acima da gaveta fechada: com as abas, cabeçalho e caixa de texto; na Oficina, só o cabeçalho. */
+  .dock { bottom: 178px; right: 10px; gap: 6px; max-width: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .house-app:has(.side[data-area="oficina"]:not(.open)) .dock { bottom: 120px; }
   .acard { flex: 1 1 0; min-width: 66px; max-width: 132px; flex-direction: column; gap: 4px; padding: 6px 4px 5px; text-align: center; }
   .acard .who { flex-direction: row; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
   .acard .name { font-size: 12.5px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

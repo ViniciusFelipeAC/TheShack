@@ -1,6 +1,6 @@
 # The Shack
 
-Sistema pessoal de agentes: o Renfield (mordomo, chat), o etnaD (programação), a Mina (prompts e conferência) e o Harker (imagens para o Instagram), com uma casa em pixel art como tela principal. As decisões, o que foi feito e o que falta estão em `docs/HISTORICO.md`; a API, em `docs/API.md`.
+Sistema pessoal de agentes: o Renfield (mordomo, chat), o etnaD (programação), a Mina (prompts e conferência) e o Harker (imagens para o Instagram), com uma casa em pixel art como tela principal. Ao lado da casa, duas abas: Casa (o chat do Renfield) e Oficina (os projetos e o pedido direto aos outros agentes). As decisões, o que foi feito e o que falta estão em `docs/HISTORICO.md`; a API, em `docs/API.md`.
 
 ## Comandos
 

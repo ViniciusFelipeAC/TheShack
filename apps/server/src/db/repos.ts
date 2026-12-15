@@ -105,11 +105,14 @@ export function tasksRepo(db: Db) {
       }
       return get(id)!;
     },
-    list(f: { status?: TaskStatus; assignee?: string; limit: number; cursor?: string }): { items: Task[]; nextCursor: string | null } {
+    /** `workspaceId: null` traz só as tarefas sem workspace (a parte "Sem projeto" da Oficina). */
+    list(f: { status?: TaskStatus; assignee?: string; workspaceId?: string | null; limit: number; cursor?: string }): { items: Task[]; nextCursor: string | null } {
       const where: string[] = [];
       const args: string[] = [];
       if (f.status) { where.push('status = ?'); args.push(f.status); }
       if (f.assignee) { where.push('assignee = ?'); args.push(f.assignee); }
+      if (f.workspaceId === null) where.push('workspace_id IS NULL');
+      else if (f.workspaceId) { where.push('workspace_id = ?'); args.push(f.workspaceId); }
       if (f.cursor) { const [at, id] = decodeCursor(f.cursor); where.push('(created_at < ? OR (created_at = ? AND id < ?))'); args.push(at, at, id); }
       const sql = `SELECT * FROM tasks ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC, id DESC LIMIT ?`;
       const rows = db.prepare(sql).all(...args, f.limit + 1).map(toTask);

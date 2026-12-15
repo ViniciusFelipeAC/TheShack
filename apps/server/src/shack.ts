@@ -15,6 +15,7 @@ import { AgentSettingsStore } from './core/agent-settings.ts';
 import { Approvals } from './core/approvals.ts';
 import { EventBus } from './core/events.ts';
 import { type AgentDef, Registry } from './core/registry.ts';
+import { Previews } from './core/previews.ts';
 import { autoReview, isTextAgent, startPointOf } from './core/reviews.ts';
 import { type AgentRunner, TaskBus } from './core/task-bus.ts';
 import { Workspaces } from './core/workspaces.ts';
@@ -22,6 +23,7 @@ import { type Db, openDb } from './db/database.ts';
 import { chatRepo, mindRepo } from './db/renfield-repos.ts';
 import { approvalsRepo, devicesRepo, eventsRepo, tasksRepo } from './db/repos.ts';
 import { Account, type PlanUsageFetcher } from './renfield/account.ts';
+import { sweepStrays } from './system/processes.ts';
 import { sdkPlanUsage } from './system/usage.ts';
 import { assistantTools } from './renfield/assistant-tools.ts';
 import { Attachments } from './renfield/attachments.ts';
@@ -41,6 +43,8 @@ export type Shack = {
   approvals: Approvals;
   tasks: TaskBus;
   workspaces: Workspaces;
+  /** A prévia do projeto no navegador do PC. */
+  previews: Previews;
   auth: Auth;
   mind: Mind;
   account: Account;
@@ -90,8 +94,14 @@ export function createShack(config: Config, opts: ShackOptions = {}): Shack {
   const account = new Account(bus, clock);
   const taskRepo = tasksRepo(db);
   const simulated = simulatedRunner();
-  // Uma correção parte do branch que a Mina conferiu.
-  const code = new CodeRunner({ account, workspaces, fallbackModel: config.fallbackModel, startFrom: (t) => startPointOf(t, taskRepo) });
+  // Uma prévia por vez. Se a Shack caiu com uma no ar, o servidor dela ficou órfão: sai na partida.
+  const previews = new Previews({ bus, env: () => account.cleanEnv(), stateFile: join(config.tmpDir, 'preview.json'), clock });
+  void previews.cleanupLeftover();
+  // Uma correção parte do branch que a Mina conferiu. No fim, saem os servidores que a tarefa deixou rodando, menos a prévia.
+  const code = new CodeRunner({
+    account, workspaces, fallbackModel: config.fallbackModel, startFrom: (t) => startPointOf(t, taskRepo),
+    sweep: (root, since) => sweepStrays({ root, since, self: process.pid, keep: new Set(previews.pids()) }),
+  });
   const text = new TextRunner({
     account, workspaces, tasks: taskRepo, fallbackModel: config.fallbackModel, tmpDir: config.tmpDir,
     workDir: (id) => resolve(ROOT, 'data', 'agents', id),
@@ -180,9 +190,9 @@ export function createShack(config: Config, opts: ShackOptions = {}): Shack {
   if (opts.startScheduler !== false) scheduler.start();
 
   return {
-    config, db, bus, registry, agentSettings, approvals, tasks, workspaces, auth, mind, account, chat, attachments,
+    config, db, bus, registry, agentSettings, approvals, tasks, workspaces, previews, auth, mind, account, chat, attachments,
     calendar, reminders, timers, lists, notes, habits, notifier, push, scheduler,
     planUsage: opts.planUsage ?? sdkPlanUsage(() => account.cleanEnv(), resolve(ROOT, 'data')),
-    close() { scheduler.stop(); engine.reset(); tasks.shutdown(); db.close(); },
+    close() { scheduler.stop(); engine.reset(); tasks.shutdown(); previews.close(); db.close(); },
   };
 }
